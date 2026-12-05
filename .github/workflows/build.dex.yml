@@ -7,13 +7,15 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
-      - name: Enable nbd kernel module
+      - name: Enable nbd kernel module (with partition support)
         run: |
-          sudo modprobe nbd max_part=8 || {
+          sudo modprobe -r nbd || true
+          sudo modprobe nbd max_part=16 nbds_max=16 || {
             sudo apt-get update
             sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
-            sudo modprobe nbd max_part=8
+            sudo modprobe nbd max_part=16 nbds_max=16
           }
+          echo "max_part=$(cat /sys/module/nbd/parameters/max_part)"
           ls /dev/nbd0
 
       - name: Write build script
