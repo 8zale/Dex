@@ -52,6 +52,24 @@ rc-update add udev sysinit 2>/dev/null || true
 rc-update add networkmanager default 2>/dev/null || true
 rc-update add alsa default 2>/dev/null || true
 
+# Graphical login screen (LightDM) with the Dex wallpaper; the desktop starts after you sign in
+apk add lightdm lightdm-gtk-greeter dbus elogind polkit-elogind
+rc-update add dbus default 2>/dev/null || true
+rc-update add elogind default 2>/dev/null || true
+rc-update add lightdm default 2>/dev/null || true
+mkdir -p /etc/lightdm
+cat > /etc/lightdm/lightdm.conf <<'EOF'
+[Seat:*]
+greeter-session=lightdm-gtk-greeter
+user-session=openbox
+allow-guest=false
+EOF
+cat > /etc/lightdm/lightdm-gtk-greeter.conf <<'EOF'
+[greeter]
+background=/usr/share/dex/wallpaper.png
+indicators=~host;~spacer;~clock;~spacer;~power
+EOF
+
 # Generated wallpaper (pure python, no extra libs)
 mkdir -p /usr/share/dex/icons
 python3 - <<'PY'
@@ -174,10 +192,12 @@ chmod +x /usr/local/bin/dex-recovery
 # Desktop session: dark panel, wallpaper, menu with Dex icons
 H=/home/dex; mkdir -p $H/.config/openbox $H/.config/tint2
 cat > $H/.xinitrc <<'EOF'
+exec openbox-session
+EOF
+cat > $H/.config/openbox/autostart <<'EOF'
 feh --bg-fill /usr/share/dex/wallpaper.png &
 tint2 &
 nm-applet &
-exec openbox-session
 EOF
 cat > $H/.profile <<'EOF'
 [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ] && exec startx
@@ -230,4 +250,3 @@ echo "Done: dex-gen1.img (Dex Gen 1, dex-1.build)"
 echo "Login screen: user dex, password dex (desktop starts after you sign in). Change it inside with: passwd"
 sudo chown "$USER" dex-gen1.img 2>/dev/null || true
 xz -k -T0 -6 dex-gen1.img && echo "Small download: dex-gen1.img.xz (unpack it on the phone with ZArchiver)"
-w
