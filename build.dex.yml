@@ -1,0 +1,29 @@
+name: Build Dex Gen 1 image
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm   # native ARM64 (free for public repos); use ubuntu-latest if unavailable
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable nbd kernel module
+        run: |
+          sudo modprobe nbd max_part=8 || {
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe nbd max_part=8
+          }
+          ls /dev/nbd0
+
+      - name: Build image
+        run: bash build-dex-img.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dex-gen1
+          path: dex-gen1.img.xz
+          compression-level: 0
+          
