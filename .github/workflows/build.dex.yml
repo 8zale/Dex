@@ -64,9 +64,9 @@ jobs:
 
           # Lightweight desktop + system apps (kept small so it stays smooth in an emulator)
           apk add xorg-server xf86-input-libinput mesa-dri-gallium eudev \
-            openbox tint2 pcmanfm featherpad lxterminal feh ristretto \
+            openbox tint2 pcmanfm mousepad lxterminal feh ristretto \
             netsurf chromium networkmanager font-dejavu \
-            galculator zathura zathura-pdf-mupdf mpv xarchiver scrot lxappearance \
+            galculator zathura zathura-pdf-mupdf mpv xarchiver scrot \
             network-manager-applet alsa-utils alsa-plugins-pulse pulseaudio pavucontrol \
             e2fsprogs parted testdisk util-linux htop python3
           rc-update add udev sysinit 2>/dev/null || true
@@ -239,7 +239,7 @@ jobs:
           <item label="Web (light)" icon="/usr/share/dex/icons/dex-web.svg"><action name="Execute"><command>sh -c "netsurf-gtk3 || netsurf-gtk || netsurf"</command></action></item>
           <item label="Terminal" icon="/usr/share/dex/icons/dex-terminal.svg"><action name="Execute"><command>lxterminal</command></action></item>
           <item label="Chromium" icon="/usr/share/dex/icons/dex-web.svg"><action name="Execute"><command>chromium --no-sandbox --disable-gpu --disable-extensions</command></action></item>
-          <item label="Text" icon="/usr/share/dex/icons/dex-text.svg"><action name="Execute"><command>featherpad</command></action></item>
+          <item label="Text" icon="/usr/share/dex/icons/dex-text.svg"><action name="Execute"><command>mousepad</command></action></item>
           <item label="Calculator" icon="/usr/share/dex/icons/dex-calc.svg"><action name="Execute"><command>galculator</command></action></item>
           <item label="PDF viewer" icon="/usr/share/dex/icons/dex-pdf.svg"><action name="Execute"><command>zathura</command></action></item>
           <item label="Media player" icon="/usr/share/dex/icons/dex-media.svg"><action name="Execute"><command>mpv --player-operation-mode=pseudo-gui</command></action></item>
@@ -247,7 +247,6 @@ jobs:
           <item label="Screenshot" icon="/usr/share/dex/icons/dex-shot.svg"><action name="Execute"><command>sh -c &quot;sleep 2; scrot ~/screenshot-%H%M%S.png&quot;</command></action></item>
           <item label="Task monitor" icon="/usr/share/dex/icons/dex-tasks.svg"><action name="Execute"><command>lxterminal -e htop</command></action></item>
           <item label="Volume" icon="/usr/share/dex/icons/dex-media.svg"><action name="Execute"><command>pavucontrol</command></action></item>
-          <item label="Appearance" icon="/usr/share/dex/icons/dex-text.svg"><action name="Execute"><command>lxappearance</command></action></item>
           <item label="Dex Recovery" icon="/usr/share/dex/icons/dex-recovery.svg"><action name="Execute"><command>dex-recovery</command></action></item>
           <item label="Log out"><action name="Exit"/></item>
           </menu></openbox_menu>
