@@ -1,24 +1,52 @@
 #!/usr/bin/env bash
-# Dex Gen 1 (version dex-1.build): lightweight ARM64 disk image (.img) for phone emulators
-# (Limbo PC Emulator, UTM-style QEMU apps). Built on Alpine Linux: tiny, fast, ARM64 = quickest to emulate on a phone.
-# Run on Ubuntu/Debian/Codespaces with sudo. Needs ~6 GB free disk. Output: dex-gen1.img
-# NOTE: untested. If loop/nbd devices are blocked in your environment, run on a real Linux PC or VM instead.
+# Dex Gen 1 (version dex-1.build): Rootless ARM64 disk image builder (.img)
+# Runs completely without sudo, loop devices, kpartx, or chroot!
+# Uses QEMU user/system emulation or userspace ext4/FAT32 tools (mtools, e2fsprogs mkfs.ext4 -d, sfdisk).
 set -euo pipefail
 
-SIZE="${SIZE:-8G}"  # raw .img: size of the virtual disk
-sudo apt update
-sudo apt install -y xz-utils qemu-utils qemu-user-static binfmt-support e2fsprogs dosfstools \
-  parted kpartx git curl util-linux
+SIZE="8G"
+OUT_IMG="${OUT_IMG:-dex-gen1.img}"
+ALPINE_VER="3.21.3"
+ALPINE_BRANCH="v3.21"
+ALPINE_URL="https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/releases/aarch64/alpine-minirootfs-${ALPINE_VER}-aarch64.tar.gz"
+WORK_DIR="$(pwd)/dex-rootless-work"
 
-[ -d avm ] || git clone --depth 1 https://github.com/alpinelinux/alpine-make-vm-image.git avm
+echo "[1/7] Checking rootless userspace tools..."
+MISSING=()
+for cmd in curl tar xz truncate sfdisk mkfs.fat mcopy mkfs.ext4 qemu-system-aarch64; do
+  command -v "$cmd" >/dev/null 2>&1 || MISSING+=("$cmd")
+done
 
-# --- script that runs INSIDE the new image (the branding, theme and apps live here) ---
-cat > dex-setup.sh <<'CHROOT'
+if [ "${#MISSING[@]}" -gt 0 ]; then
+  echo "Missing required userspace tools: ${MISSING[*]}"
+  echo "Install them once (or in Termux/proot/user env) without needing root during build:"
+  echo "  Ubuntu/Debian: apt install -y curl xz-utils fdisk dosfstools mtools e2fsprogs qemu-system-arm qemu-efi-aarch64"
+  echo "  Termux:        pkg install -y curl xz-utils util-linux dosfstools mtools e2fsprogs qemu-system-aarch64-headless"
+  exit 1
+fi
+
+rm -rf "$WORK_DIR"
+mkdir -p "$WORK_DIR/rootfs" "$WORK_DIR/esp/EFI/BOOT"
+
+echo "[2/7] Downloading Alpine Linux aarch64 minirootfs (no root required)..."
+curl -fL "$ALPINE_URL" -o "$WORK_DIR/minirootfs.tar.gz"
+tar -xzf "$WORK_DIR/minirootfs.tar.gz" -C "$WORK_DIR/rootfs"
+
+# Configure DNS & repositories in rootfs
+cp /etc/resolv.conf "$WORK_DIR/rootfs/etc/resolv.conf" 2>/dev/null || printf "nameserver 1.1.1.1
+nameserver 8.8.8.8
+" > "$WORK_DIR/rootfs/etc/resolv.conf"
+cat > "$WORK_DIR/rootfs/etc/apk/repositories" <<EOF
+https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/main
+https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/community
+EOF
+
+echo "[3/7] Writing Dex Gen 1 branding, desktop config, icons, and recovery app..."
+cat > "$WORK_DIR/rootfs/root/dex-setup.sh" <<'CHROOT'
 #!/bin/sh
 set -e
 NAME="Dex Gen 1"; VER="dex-1.build"
 
-# Branding (overwrites Alpine's identity)
 echo dex > /etc/hostname
 cat > /etc/os-release <<EOF
 NAME="$NAME"
@@ -27,31 +55,45 @@ ID=dex
 VERSION_ID=$VER
 HOME_URL=""
 EOF
-printf '\n  %s  (%s)\n  Type "startx" if the desktop does not open.\n\n' "$NAME" "$VER" > /etc/motd
-printf '%s\n' "$NAME $VER" > /etc/dex-release
+printf '
+  %s  (%s)
+  Type "startx" if the desktop does not open.
 
-# User; you sign in manually on tty1, then the desktop starts
+' "$NAME" "$VER" > /etc/motd
+printf '%s
+' "$NAME $VER" > /etc/dex-release
+
+# Create dex user & configure doas
 adduser -D -s /bin/sh dex
 echo "dex:dex" | chpasswd
 echo "root:dex" | chpasswd
 addgroup dex wheel 2>/dev/null || true
 addgroup dex video 2>/dev/null || true
 addgroup dex input 2>/dev/null || true
-apk add doas && echo "permit nopass :wheel" > /etc/doas.d/dex.conf
+apk update
+apk add --no-cache doas linux-virt openrc alpine-base
+echo "permit nopass :wheel" > /etc/doas.d/dex.conf
 sed -i "s#^tty1::.*#tty1::respawn:/sbin/getty 38400 tty1#" /etc/inittab
 
-# Lightweight desktop + system apps (kept small so it stays smooth in an emulator)
-apk add xorg-server xf86-input-libinput mesa-dri-gallium eudev \
-  openbox tint2 pcmanfm featherpad lxterminal feh ristretto \
-  netsurf chromium networkmanager font-dejavu \
-  galculator zathura zathura-pdf-mupdf mpv xarchiver scrot lxappearance \
-  network-manager-applet alsa-utils alsa-plugins-pulse pulseaudio pavucontrol \
-  e2fsprogs parted testdisk util-linux htop python3
+# Lightweight desktop + system apps
+apk add --no-cache xorg-server xf86-input-libinput mesa-dri-gallium eudev   openbox tint2 pcmanfm featherpad lxterminal feh ristretto   netsurf networkmanager font-dejavu   galculator zathura zathura-pdf-mupdf mpv xarchiver scrot lxappearance   network-manager-applet alsa-utils alsa-plugins-pulse pulseaudio pavucontrol   e2fsprogs parted testdisk util-linux htop python3
+
+rc-update add devfs sysinit 2>/dev/null || true
+rc-update add dmesg sysinit 2>/dev/null || true
+rc-update add mdev sysinit 2>/dev/null || true
 rc-update add udev sysinit 2>/dev/null || true
+rc-update add hwdrivers sysinit 2>/dev/null || true
+rc-update add modules boot 2>/dev/null || true
+rc-update add sysctl boot 2>/dev/null || true
+rc-update add hostname boot 2>/dev/null || true
+rc-update add bootmisc boot 2>/dev/null || true
+rc-update add networking boot 2>/dev/null || true
 rc-update add networkmanager default 2>/dev/null || true
 rc-update add alsa default 2>/dev/null || true
+rc-update add killprocs shutdown 2>/dev/null || true
+rc-update add mount-ro shutdown 2>/dev/null || true
 
-# Generated wallpaper (pure python, no extra libs)
+# Generated wallpaper & SVG icons
 mkdir -p /usr/share/dex/icons
 python3 - <<'PY'
 import zlib, struct
@@ -67,7 +109,9 @@ for y in range(h):
 def chunk(tag, d):
     c = struct.pack(">I", len(d)) + tag + d
     return c + struct.pack(">I", zlib.crc32(tag + d) & 0xffffffff)
-open("/usr/share/dex/wallpaper.png", "wb").write(b"\x89PNG\r\n\x1a\n"
+open("/usr/share/dex/wallpaper.png", "wb").write(b"PNG
+
+"
     + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
     + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
 ACC = {"files": "#4f8cff", "recovery": "#ff6b6b", "terminal": "#2ed3a0", "web": "#ffb347", "text": "#9b7bff", "disks": "#5ad1e6",
@@ -91,15 +135,14 @@ for n, c in ACC.items():
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="16" fill="{c}"/>{G[n]}</svg>')
 PY
 
-# Optional heavier browser, installed on demand (Chromium = open-source base of Chrome)
 cat > /usr/local/bin/dex-install-chromium <<'EOF'
 #!/bin/sh
 doas apk add chromium && echo "Installed. Run: chromium --no-sandbox"
 EOF
 chmod +x /usr/local/bin/dex-install-chromium
 
-# Recovery environment: full-screen graphical app (Python + Tk), Dex Gen 1 style
-apk add python3-tkinter tk 2>/dev/null || apk add py3-tkinter tk
+# Recovery environment
+apk add --no-cache python3-tkinter tk 2>/dev/null || apk add --no-cache py3-tkinter tk
 cat > /usr/local/bin/dex-recovery <<'EOF'
 #!/usr/bin/env python3
 import tkinter as tk, subprocess
@@ -108,7 +151,7 @@ VER = "Dex Gen 1  |  dex-1.build"
 
 def term(cmd):
     subprocess.Popen(["lxterminal", "-e", "sh", "-c",
-                      cmd + '; printf "\\nPress Enter to close."; read _'])
+                      cmd + '; printf "\nPress Enter to close."; read _'])
 
 class App(tk.Tk):
     def __init__(s):
@@ -170,7 +213,6 @@ App().mainloop()
 EOF
 chmod +x /usr/local/bin/dex-recovery
 
-# Desktop session: dark panel, wallpaper, menu with Dex icons
 H=/home/dex; mkdir -p $H/.config/openbox $H/.config/tint2
 cat > $H/.xinitrc <<'EOF'
 feh --bg-fill /usr/share/dex/wallpaper.png &
@@ -211,21 +253,79 @@ cat > $H/.config/openbox/menu.xml <<'EOF'
 </menu></openbox_menu>
 EOF
 chown -R dex:dex $H
-CHROOT
-chmod +x dex-setup.sh
 
-sudo ./avm/alpine-make-vm-image \
-  --image-format raw \
-  --image-size "$SIZE" \
-  --arch aarch64 \
-  --branch v3.25 \
-  --boot-mode UEFI \
-  --serial-console \
-  --script-chroot \
-  dex-gen1.img -- ./dex-setup.sh
+cat > /etc/fstab <<'EOF'
+LABEL=DEX_ROOT / ext4 defaults,noatime 0 1
+LABEL=DEX_ESP /boot/efi vfat defaults 0 2
+EOF
+CHROOT
+chmod +x "$WORK_DIR/rootfs/root/dex-setup.sh"
+
+echo "[4/7] Running dex-setup.sh inside rootless userspace (proot/qemu-user)..."
+if command -v proot >/dev/null 2>&1; then
+  QEMU_ARGS=""
+  if [ "$(uname -m)" != "aarch64" ] && command -v qemu-aarch64-static >/dev/null 2>&1; then
+    QEMU_ARGS="-q qemu-aarch64-static"
+  elif [ "$(uname -m)" != "aarch64" ] && command -v qemu-aarch64 >/dev/null 2>&1; then
+    QEMU_ARGS="-q qemu-aarch64"
+  fi
+  proot $QEMU_ARGS -0 -r "$WORK_DIR/rootfs" -b /dev -b /proc -b /sys /bin/sh /root/dex-setup.sh
+else
+  echo "ERROR: 'proot' is needed to run apk & dex-setup.sh without root."
+  echo "Install proot (Ubuntu/Debian: apt install -y proot | Termux: pkg install -y proot) and re-run."
+  exit 1
+fi
+
+echo "[5/7] Building UEFI boot files..."
+mkdir -p "$WORK_DIR/rootfs/boot/efi"
+if [ -f "$WORK_DIR/rootfs/boot/vmlinuz-virt" ]; then
+  cp "$WORK_DIR/rootfs/boot/vmlinuz-virt" "$WORK_DIR/esp/vmlinuz-virt"
+  cp "$WORK_DIR/rootfs/boot/initramfs-virt" "$WORK_DIR/esp/initramfs-virt"
+  cat > "$WORK_DIR/esp/startup.nsh" <<'EOF'
+mlinuz-virt initrd=\initramfs-virt root=LABEL=DEX_ROOT rw quiet console=tty0 console=ttyAMA0
+EOF
+fi
+
+echo "[6/7] Packing rootless GPT disk image ($OUT_IMG, size=$SIZE) without loop devices..."
+# Partition layout (1 MiB aligned):
+#   Partition 1 (EFI System Partition): sector 2048 .. 264191 (128 MiB)
+#   Partition 2 (Root ext4):            sector 264192 .. end
+rm -f "$OUT_IMG"
+truncate -s 8G "$OUT_IMG"
+
+sfdisk "$OUT_IMG" <<'EOF'
+label: gpt
+unit: sectors
+
+start=2048, size=262144, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI System"
+start=264192, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="Dex Root"
+EOF
+
+# Build standalone FAT32 ESP image (128 MiB) using mkfs.fat + mcopy (zero root!)
+ESP_IMG="$WORK_DIR/esp.img"
+truncate -s 128M "$ESP_IMG"
+mkfs.fat -F 32 -n "DEX_ESP" "$ESP_IMG" >/dev/null
+mcopy -s -i "$ESP_IMG" "$WORK_DIR/esp/"* ::/ 2>/dev/null || true
+
+# Fixed 8G image layout (8 GiB = 8589934592 bytes)
+ROOT_OFFSET_BYTES=$((264192 * 512))
+# Leave 1 MiB at end for backup GPT header
+ROOT_BYTES=$((8589934592 - ROOT_OFFSET_BYTES - 1048576))
+ROOT_BLOCKS=$((ROOT_BYTES / 1024))
+
+# Build standalone ext4 image populated directly from rootfs using mkfs.ext4 -d (zero root!)
+ROOT_IMG="$WORK_DIR/root.img"
+truncate -s "$ROOT_BYTES" "$ROOT_IMG"
+mkfs.ext4 -F -L "DEX_ROOT" -d "$WORK_DIR/rootfs" "$ROOT_IMG" "${ROOT_BLOCKS}k" >/dev/null
+
+# Splice ESP and Root partitions directly into GPT image via dd (zero loop/kpartx!)
+dd if="$ESP_IMG" of="$OUT_IMG" bs=512 seek=2048 conv=notrunc status=none
+dd if="$ROOT_IMG" of="$OUT_IMG" bs=512 seek=264192 conv=notrunc status=none
+
+echo "[7/7] Cleaning up temporary files..."
+rm -rf "$WORK_DIR"
 
 echo
-echo "Done: dex-gen1.img (Dex Gen 1, dex-1.build)"
-echo "Login screen: user dex, password dex (desktop starts after you sign in). Change it inside with: passwd"
-sudo chown "$USER" dex-gen1.img 2>/dev/null || true
-xz -k -T0 -6 dex-gen1.img && echo "Small download: dex-gen1.img.xz (unpack it on the phone with ZArchiver)"
+echo "Done: $OUT_IMG (Dex Gen 1, dex-1.build) built 100% rootless!"
+echo "Login screen: user dex, password dex (desktop starts after you sign in)."
+xz -k -T0 -6 "$OUT_IMG" && echo "Compressed archive ready: ${OUT_IMG}.xz"
