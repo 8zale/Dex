@@ -7,11 +7,12 @@
 #
 # Run from the repo root on Ubuntu/Debian with sudo (~6 GB free disk).
 # Repo files used: grey-hour.png (wallpaper, next to this script or in assets/) and dex-settings.sh (Dex Settings app).
-# Optional env: SIZE=4G  BRANCH=v3.25  KERNEL=lts|virt (x86_64 only)
+# Optional env: SIZE=4G  BRANCH=v3.25  KERNEL=lts|virt (x86 / x86_64)  MIRROR=https://cdn.alpinelinux.org
 set -euo pipefail
 
 ARCH="${ARCH:-$(uname -m)}"
 SIZE="${SIZE:-8G}"
+BRANCH_SET_BY_USER="${BRANCH:+yes}"   # remember whether BRANCH came from the caller
 BRANCH="${BRANCH:-v3.25}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -39,16 +40,58 @@ fi
 echo "Wallpaper: $WALL"
 [ -f "$HERE/dex-settings.sh" ] || { echo "Missing dex-settings.sh next to build-dex-img.sh" >&2; exit 1; }
 
-# Both targets build natively (arm runner for ARM64, x86 runner for x86_64): no qemu-user/binfmt needed.
+# Both targets build natively (arm runner for ARM64, x86 runner for x86_64/x86): no qemu-user/binfmt needed.
 sudo apt-get update
 sudo apt-get install -y xz-utils qemu-utils e2fsprogs dosfstools parted kpartx git curl util-linux
 
 [ -d avm ] || git clone --depth 1 https://github.com/alpinelinux/alpine-make-vm-image.git avm
 rm -f "$OUT" "$OUT.xz"
 
+# --- Alpine mirror + branch ---
+# Alpine 3.25 moved the default mirror: https://cdn.alpinelinux.org/<branch>/...   (no /alpine in the path)
+# Older layout:                          https://dl-cdn.alpinelinux.org/alpine/<branch>/...
+# Pick whichever mirror really serves this branch + arch.
+# 32-bit x86 is the odd one out: if the requested branch has no x86 repo yet (brand-new release), and you did not
+# set BRANCH yourself, fall back to the previous branches that do (the x86 build is otherwise identical).
+pick_mirror() {  # $1 = branch
+  local m f
+  for m in "${MIRROR:-}" https://cdn.alpinelinux.org https://dl-cdn.alpinelinux.org/alpine; do
+    [ -n "$m" ] || continue
+    for f in APKINDEX.tar.gz packages.adb; do
+      if curl -fsIL --max-time 30 "$m/$1/main/$ARCH/$f" >/dev/null 2>&1; then
+        echo "$m"; return 0
+      fi
+    done
+  done
+  return 1
+}
+CANDIDATES=("$BRANCH")
+if [ "$ARCH" = x86 ] && [ -z "$BRANCH_SET_BY_USER" ]; then CANDIDATES+=(v3.24 v3.23); fi
+MIRROR_URI=""
+for b in "${CANDIDATES[@]}"; do
+  if MIRROR_URI="$(pick_mirror "$b")"; then
+    [ "$b" = "$BRANCH" ] || echo "NOTE: $BRANCH/main/$ARCH not found on any mirror; using $b instead" >&2
+    BRANCH="$b"
+    echo "Alpine mirror: $MIRROR_URI  ($BRANCH/main/$ARCH)"
+    break
+  fi
+  MIRROR_URI=""
+done
+if [ -z "$MIRROR_URI" ]; then
+  MIRROR_URI="${MIRROR:-https://cdn.alpinelinux.org}"
+  echo "WARN: could not confirm $BRANCH/main/$ARCH on any mirror; trying $MIRROR_URI anyway" >&2
+fi
+MIRROR_ARGS=()
+if grep -q -- '--mirror-uri' avm/alpine-make-vm-image; then
+  MIRROR_ARGS=(--mirror-uri "$MIRROR_URI")
+else
+  echo "WARN: this alpine-make-vm-image has no --mirror-uri option; using its built-in default mirror" >&2
+fi
+
 # Files the chroot script can see at /mnt (the builder bind-mounts this folder there)
 STAGE="$(mktemp -d "$PWD/dex-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
+chmod 755 "$STAGE"
 cp "$WALL" "$STAGE/wallpaper.png"
 cp "$HERE/dex-settings.sh" "$STAGE/dex-settings"
 
@@ -455,16 +498,30 @@ cat > $H/.config/openbox/menu.xml <<'EOT'
 EOT
 chown -R dex:dex $H
 CHROOT
-chmod +x "$STAGE/dex-setup.sh"
 
-sudo ./avm/alpine-make-vm-image \
+# Make sure the staged files are plain LF + executable, then show what the builder will see at /mnt
+sed -i 's/\r$//' "$STAGE/dex-setup.sh" "$STAGE/dex-settings"
+chmod 755 "$STAGE/dex-setup.sh" "$STAGE/dex-settings"
+chmod 644 "$STAGE/wallpaper.png"
+[ -s "$STAGE/dex-setup.sh" ] || { echo "ERROR: $STAGE/dex-setup.sh was not written" >&2; exit 1; }
+echo "Staged files (visible as /mnt inside the image):"
+ls -l "$STAGE"
+
+# If the builder fails, say so clearly: the trap deletes $STAGE on exit, so the real cause is the FIRST error above this line
+if ! sudo ./avm/alpine-make-vm-image \
   --image-format raw \
   --image-size "$SIZE" \
   --arch "$ARCH" \
   --branch "$BRANCH" \
+  "${MIRROR_ARGS[@]}" \
   "${OPTS[@]}" \
   --script-chroot \
-  "$OUT" -- "$STAGE/dex-setup.sh"
+  "$OUT" -- "$STAGE/dex-setup.sh"; then
+  echo >&2
+  echo "BUILD FAILED. Look for the FIRST 'ERROR' or 'fetch' line above this message; anything about" >&2
+  echo "dex-setup.sh later on is usually just a side effect of the image not being installed." >&2
+  exit 1
+fi
 
 echo
 echo "Done: $OUT (Dex Gen 1, dex-1.build, $ARCH)"
