@@ -1,4 +1,4 @@
-q# DexOS
+# DexOS
 
 **Dex Gen 1** (`dex-1.build`) is a small desktop Linux built on [Alpine Linux](https://alpinelinux.org). It ships as a ready-to-boot disk image with **DexUI 1**, a dark grey theme, and the **Grey Hour** wallpaper. It is designed to be built and run entirely from a phone.
 
