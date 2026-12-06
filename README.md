@@ -1,4 +1,4 @@
-# DexOS
+q# DexOS
 
 **Dex Gen 1** (`dex-1.build`) is a small desktop Linux built on [Alpine Linux](https://alpinelinux.org). It ships as a ready-to-boot disk image with **DexUI 1**, a dark grey theme, and the **Grey Hour** wallpaper. It is designed to be built and run entirely from a phone.
 
@@ -56,7 +56,7 @@ Other ways to unpack the `.xz`:
 
 - **Windows:** [7-Zip](https://www.7-zip.org) opens `.xz` files.
 - **Linux and macOS:** `xz -dk dex-gen1.img.xz`
-- **In a browser (optional):** [emn178's XZ extractor](https://emn178.github.io/online-tools/xz/extract/) unpacks `.xz` files locally in your browser, without uploading them. An 8 GB result is big for a browser tab, so it may fail on low-memory devices. Use a desktop tool if it does.
+- **In a browser (optional):** [emn178's XZ extractor](https://emn178.github.io/online-tools/xz/extract/) unpacks `.xz` files in your browser. An 8 GB result is big for a browser tab, so it may fail on low-memory devices. Use a desktop tool if it does.
 
 Keep the `.xz` as your clean copy. Resetting Dex means unpacking a fresh `.img` from it.
 
