@@ -52,6 +52,12 @@ unzip dex-gen1.zip
 xz -dk dex-gen1.img.xz
 ```
 
+Other ways to unpack the `.xz`:
+
+- **Windows:** [7-Zip](https://www.7-zip.org) opens `.xz` files.
+- **Linux and macOS:** `xz -dk dex-gen1.img.xz`
+- **In a browser (optional):** [emn178's XZ extractor](https://emn178.github.io/online-tools/xz/extract/) unpacks `.xz` files locally in your browser, without uploading them. An 8 GB result is big for a browser tab, so it may fail on low-memory devices. Use a desktop tool if it does.
+
 Keep the `.xz` as your clean copy. Resetting Dex means unpacking a fresh `.img` from it.
 
 ### Build the ARM64 image on your own Linux machine
@@ -111,6 +117,34 @@ To make a qcow2 copy:
 qemu-img convert -p -f raw -O qcow2 -c dex-gen1.img dex-gen1.qcow2
 ```
 
+### VirtualBox, VMware and other VM apps
+
+The `.img` is a raw disk, so you can convert it to the format your VM app expects with `qemu-img`:
+
+```sh
+qemu-img convert -p -f raw -O vdi   dex-gen1.img dex-gen1.vdi     # VirtualBox
+qemu-img convert -p -f raw -O vmdk  dex-gen1.img dex-gen1.vmdk    # VMware
+qemu-img convert -p -f raw -O vhdx  dex-gen1.img dex-gen1.vhdx    # Hyper-V
+qemu-img convert -p -f raw -O qcow2 -c dex-gen1.img dex-gen1.qcow2  # QEMU, UTM
+```
+
+VirtualBox can also convert it itself: `VBoxManage convertfromraw dex-gen1.img dex-gen1.vdi --format VDI`.
+
+**Match the image to your computer.** Converting the disk changes its format, not the processor it was built for. The ARM64 image only runs natively on an ARM computer:
+
+| Your computer | What to use |
+| --- | --- |
+| Apple Silicon Mac | The ARM64 image in VirtualBox (7.1 or newer), VMware Fusion, UTM or Parallels |
+| Windows on ARM | The ARM64 image in VirtualBox 7.2 (experimental) |
+| Normal x86 PC | VirtualBox and VMware Workstation can't run ARM64 VMs. Use the x64 build instead, or QEMU emulation (slow) |
+
+Create the VM like this:
+
+1. Make a new Linux VM with a **64-bit Arm** type, 2 GB of RAM and 2 CPUs.
+2. Turn on **EFI (UEFI)**. The image can't boot without it.
+3. Attach the converted disk as an **existing disk**. Don't add an ISO.
+4. Use NAT networking. If the screen stays black, try a different graphics controller.
+
 ### Limbo (Android)
 
 The ARM build of Limbo can start the image only if it can load a UEFI firmware file, and not every Limbo build exposes that option. If it stops at the message "Guest has not initialized the display", use the Termux method above.
@@ -151,3 +185,4 @@ download/                   download notes for each architecture
 
 - [Alpine Linux](https://alpinelinux.org) and every package in the image keep their own licenses.
 - The image is assembled with [alpine-make-vm-image](https://github.com/alpinelinux/alpine-make-vm-image).
+2
