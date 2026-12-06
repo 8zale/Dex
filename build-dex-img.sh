@@ -3,6 +3,7 @@
 #
 #   ARCH=aarch64 bash build-dex-img.sh   -> dex-gen1-arm64.img(.xz)   phones (Limbo, UTM-style QEMU), UEFI
 #   ARCH=x86_64  bash build-dex-img.sh   -> dex-gen1-x86_64.img(.xz)  PCs (VMs or real hardware), BIOS/CSM
+#   ARCH=x86     bash build-dex-img.sh   -> dex-gen1-x86.img(.xz)     32-bit PCs, BIOS/CSM (untested)
 #
 # Run from the repo root on Ubuntu/Debian with sudo (~6 GB free disk).
 # Repo files used: assets/grey-hour.png (wallpaper) and dex-settings.sh (Dex Settings app).
@@ -18,12 +19,13 @@ case "$ARCH" in
   aarch64|arm64)
     ARCH=aarch64; LABEL=arm64
     OPTS=(--boot-mode UEFI --kernel-flavor virt --serial-console) ;;
-  x86_64|amd64)
-    ARCH=x86_64; LABEL=x86_64
+  x86_64|amd64|x86|i386|i686)
+    case "$ARCH" in x86_64|amd64) ARCH=x86_64 ;; *) ARCH=x86 ;; esac   # x86 = 32-bit PCs
+    LABEL=$ARCH
     # GPT + BIOS (extlinux) boots on every VM and on real PCs; lts kernel + disk/USB/NVMe drivers for real hardware
     OPTS=(--boot-mode BIOS --partition --kernel-flavor "${KERNEL:-lts}"
           --initfs-features "kms scsi virtio ata nvme usb") ;;
-  *) echo "Unsupported ARCH '$ARCH' (use aarch64 or x86_64)" >&2; exit 1 ;;
+  *) echo "Unsupported ARCH '$ARCH' (use aarch64, x86_64 or x86)" >&2; exit 1 ;;
 esac
 OUT="dex-gen1-$LABEL.img"
 
