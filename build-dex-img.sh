@@ -640,4 +640,6 @@ echo "Done: $OUT (Dex Gen 1, dex-1.build, $ARCH)"
 echo "Login screen: user dex, password dex. Change it inside with: passwd"
 sudo chown "$(id -u):$(id -g)" "$OUT" 2>/dev/null || true
 xz -k -T0 -6 "$OUT" && echo "Small download: $OUT.xz (unpack it with ZArchiver or xz -d)"
-2
+
+# Stop here: anything accidentally pasted after this line is never executed
+exit 0
