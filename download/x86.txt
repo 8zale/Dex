@@ -1,0 +1,2 @@
+https://www.mediafire.com/file/8isucq1lib7b00a/dex-gen1-x86.img.xz/file
+extract: https://emn178.github.io/online-tools/xz/extract/
