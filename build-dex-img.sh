@@ -115,25 +115,57 @@ else
 fi
 
 # --- Package signing keys ---
-# alpine-make-vm-image only embeds the signing keys for x86_64 and aarch64. Packages for 32-bit x86 are signed with a
-# different key, so apk silently rejects the x86 index and reports "alpine-base (no such package)".
-# Fix: take the keys from Alpine's own alpine-keys package (all architectures) and hand them to the builder.
+# The builder only trusts the signing keys for x86_64 and aarch64 that are built into it. The 32-bit x86 package lists
+# are signed with a different key (61666e3f at the time of writing), so apk says "UNTRUSTED signature" and then
+# "alpine-base (no such package)". Fix: find out which key(s) signed the x86 lists and give exactly those to the builder.
 KEYS_ARGS=()
 if [ "$ARCH" = x86 ]; then
   KEYS_DIR="$PWD/dex-keys"
-  rm -rf "$KEYS_DIR"; mkdir -p "$KEYS_DIR" "$KEYS_DIR.tmp"
-  KVER="$(curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/main/$ARCH/APKINDEX.tar.gz" 2>/dev/null | tar -xzO APKINDEX 2>/dev/null \
-    | awk -v RS= -F'\n' '{p="";v="";for(i=1;i<=NF;i++){if($i~/^P:/)p=substr($i,3);if($i~/^V:/)v=substr($i,3)} if(p=="alpine-keys"){print v;exit}}')" || KVER=""
-  if [ -n "$KVER" ] && curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/main/$ARCH/alpine-keys-$KVER.apk" -o "$KEYS_DIR.tmp/keys.apk"; then
-    tar -xzf "$KEYS_DIR.tmp/keys.apk" -C "$KEYS_DIR.tmp" 2>/dev/null || true
-    find "$KEYS_DIR.tmp" -name '*.rsa.pub' -exec cp -f {} "$KEYS_DIR/" \;
+  rm -rf "$KEYS_DIR" "$KEYS_DIR.tmp"; mkdir -p "$KEYS_DIR" "$KEYS_DIR.tmp"
+
+  # 1) which key signed the main + community lists of the branch we are about to use?
+  KEYNAMES=""
+  for r in main community; do
+    if curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/$r/$ARCH/APKINDEX.tar.gz" -o "$KEYS_DIR.tmp/idx.tgz" 2>/dev/null; then
+      n="$(tar -tzf "$KEYS_DIR.tmp/idx.tgz" 2>/dev/null | grep '^\.SIGN\.RSA\.' | head -n1 || true)"
+      n="${n#.SIGN.RSA.}"
+      if [ -n "$n" ]; then
+        case " $KEYNAMES " in *" $n "*) ;; *) KEYNAMES="$KEYNAMES $n" ;; esac
+      fi
+    fi
+  done
+  echo "x86 package lists are signed by:${KEYNAMES:- (could not read)}"
+
+  # 2) download exactly those keys (Alpine publishes them on its website and in aports)
+  for n in $KEYNAMES; do
+    for u in "https://alpinelinux.org/keys/$n" \
+             "https://gitlab.alpinelinux.org/alpine/aports/-/raw/master/main/alpine-keys/$n"; do
+      if curl -fsL --max-time 60 "$u" -o "$KEYS_DIR/$n" 2>/dev/null && grep -q 'BEGIN PUBLIC KEY' "$KEYS_DIR/$n"; then
+        echo "  got key $n  <-  $u"; break
+      fi
+      rm -f "$KEYS_DIR/$n"
+    done
+  done
+
+  # 3) fallback: pull every key out of Alpine's alpine-keys package
+  missing=0; for n in $KEYNAMES; do [ -s "$KEYS_DIR/$n" ] || missing=1; done
+  if [ "$missing" = 1 ] || [ -z "$KEYNAMES" ]; then
+    echo "  trying the alpine-keys package instead..."
+    KVER="$(curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/main/$ARCH/APKINDEX.tar.gz" 2>/dev/null | tar -xzO APKINDEX 2>/dev/null \
+      | awk -v RS= -F'\n' '{p="";v="";for(i=1;i<=NF;i++){if($i~/^P:/)p=substr($i,3);if($i~/^V:/)v=substr($i,3)} if(p=="alpine-keys"){print v;exit}}' || true)"
+    if [ -n "$KVER" ] && curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/main/$ARCH/alpine-keys-$KVER.apk" -o "$KEYS_DIR.tmp/keys.apk"; then
+      tar -xzf "$KEYS_DIR.tmp/keys.apk" -C "$KEYS_DIR.tmp" 2>/dev/null || true
+      find "$KEYS_DIR.tmp" -name '*.rsa.pub' -exec cp -f {} "$KEYS_DIR/" \;
+    fi
   fi
   rm -rf "$KEYS_DIR.tmp"
+
   if ls "$KEYS_DIR"/*.rsa.pub >/dev/null 2>&1; then
-    echo "Signing keys for x86 ($(ls "$KEYS_DIR" | wc -l) files):"; ls "$KEYS_DIR"
+    echo "Keys handed to the builder ($(ls "$KEYS_DIR" | wc -l)):"; ls "$KEYS_DIR"
     KEYS_ARGS=(--keys-dir "$KEYS_DIR")
   else
-    echo "WARN: could not fetch alpine-keys; the x86 build will probably fail with 'alpine-base (no such package)'" >&2
+    echo "ERROR: could not download the x86 signing key (tried alpinelinux.org and gitlab). Check the runner's internet access." >&2
+    exit 1
   fi
 fi
 
@@ -608,3 +640,4 @@ echo "Done: $OUT (Dex Gen 1, dex-1.build, $ARCH)"
 echo "Login screen: user dex, password dex. Change it inside with: passwd"
 sudo chown "$(id -u):$(id -g)" "$OUT" 2>/dev/null || true
 xz -k -T0 -6 "$OUT" && echo "Small download: $OUT.xz (unpack it with ZArchiver or xz -d)"
+2
