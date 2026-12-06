@@ -556,7 +556,37 @@ chmod 644 "$STAGE/wallpaper.png"
 echo "Staged files (visible as /mnt inside the image):"
 ls -l "$STAGE"
 
-# If the builder fails, say so clearly: the trap deletes $STAGE on exit, so the real cause is the FIRST error above this line
+# Prints a short report at the very END of the log (so it is the first thing you see when a build fails)
+diagnose() {
+  local r code sig id known
+  echo >&2
+  echo "=================== DIAGNOSTICS: copy everything from this line down ===================" >&2
+  echo "target=$ARCH  branch=$BRANCH  mirror=$MIRROR_URI  kernel=${KERNEL:-lts}  runner=$(uname -m) / $(uname -r)" >&2
+  echo "--- package lists the builder needs (HTTP 200 = exists) ---" >&2
+  for r in main community; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 60 "$MIRROR_URI/$BRANCH/$r/$ARCH/APKINDEX.tar.gz" || true)"
+    echo "  $BRANCH/$r/$ARCH: HTTP $code" >&2
+  done
+  echo "--- signing key of the $ARCH package list vs keys the builder had ---" >&2
+  if curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/main/$ARCH/APKINDEX.tar.gz" -o "$IDX_TMP" 2>/dev/null; then
+    sig="$(tar -tzf "$IDX_TMP" 2>/dev/null | grep '^\.SIGN' | head -n1 || true)"
+    echo "  list signed by: ${sig:-unknown}" >&2
+    echo "  list contains alpine-base: $(tar -xzOf "$IDX_TMP" APKINDEX 2>/dev/null | grep -cx 'P:alpine-base' || true) time(s)" >&2
+    id="${sig##*-}"; id="${id%.rsa.pub}"; known=no
+    [ -n "$id" ] && [ -n "${KEYS_DIR:-}" ] && ls "$KEYS_DIR" 2>/dev/null | grep -q "$id" && known=yes
+    case "$id" in 4a6a0840|5261cecb|6165ee59|58199dcc|616ae350) known=yes;; esac   # builder's built-in keys
+    echo "  builder trusts that key: $known" >&2
+  else
+    echo "  could not download the package list" >&2
+  fi
+  if [ -n "${KEYS_DIR:-}" ] && [ -d "$KEYS_DIR" ]; then echo "  keys passed to builder: $(ls "$KEYS_DIR" | wc -l) files" >&2
+  else echo "  keys passed to builder: none (built-in keys only)" >&2; fi
+  echo "--- first problems in the builder output ---" >&2
+  grep -nEi 'fetch|warning|untrusted|ignoring|error|no such|failed' "$AVM_LOG" | head -n 25 >&2 || true
+  echo "========================================================================================" >&2
+}
+
+AVM_LOG="$PWD/avm.log"
 if ! sudo ./avm/alpine-make-vm-image \
   --image-format raw \
   --image-size "$SIZE" \
@@ -566,11 +596,10 @@ if ! sudo ./avm/alpine-make-vm-image \
   "${KEYS_ARGS[@]}" \
   "${OPTS[@]}" \
   --script-chroot \
-  "$OUT" -- "$STAGE/dex-setup.sh"; then
+  "$OUT" -- "$STAGE/dex-setup.sh" 2>&1 | tee "$AVM_LOG"; then
   echo >&2
-  echo "BUILD FAILED. Look for the FIRST 'ERROR' or 'fetch' line above this message; anything about" >&2
-  echo "dex-setup.sh later on is usually just a side effect of the image not being installed." >&2
-  [ "$ARCH" = x86 ] && echo "x86 only: 'alpine-base (no such package)' = package signing keys; 'dex-setup.sh: No such file' = runner cannot run 32-bit programs." >&2
+  echo "BUILD FAILED (the cause is in the diagnostics below, or in the first ERROR/fetch line of the builder output)." >&2
+  diagnose
   exit 1
 fi
 
