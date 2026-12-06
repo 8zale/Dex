@@ -1,0 +1,153 @@
+# DexOS
+
+**Dex Gen 1** (`dex-1.build`) is a small desktop Linux built on [Alpine Linux](https://alpinelinux.org). It ships as a ready-to-boot disk image with **DexUI 1**, a dark grey theme, and the **Grey Hour** wallpaper. It is designed to be built and run entirely from a phone.
+
+> **Status: experimental.** The ARM64 image is the main build and the one this guide covers. The x64 and x86 builds are experimental. Expect rough edges, and expect it to be slow on phones, because they have to emulate the whole machine in software.
+
+## What's inside
+
+| Part | What you get |
+| --- | --- |
+| Base | Alpine Linux v3.25, UEFI boot, 8 GB raw disk |
+| Login | LightDM graphical login with the Grey Hour background |
+| Desktop | Openbox window manager, tint2 panel, DexUI 1 theme |
+| Apps | Files (PCManFM), Web (NetSurf), Terminal, Text (Mousepad), Calculator, PDF viewer (Zathura), Media player (mpv), Archives, Screenshot, Task monitor (htop), Volume control |
+| Dex Settings | Switches for animations, panel transparency, wallpaper, the panel and a minimal session, plus **Lite mode** |
+| Dex Recovery | Full-screen tool for disk checks, file recovery (TestDisk), disk info and a terminal |
+| Networking | Plain Alpine networking (DHCP on `eth0`), no NetworkManager |
+
+There is **no Chromium**, to keep the image small and fast. NetSurf is the browser.
+
+**Login:** user `dex`, password `dex`. The root account is locked, and admin tasks use `doas`. Change the password after first boot with `passwd`.
+
+## Downloads
+
+The `download` folder has one text file per architecture, plus a note to read first:
+
+| File | For |
+| --- | --- |
+| `Read before downloading` | Start here |
+| `ARM64.txt` | ARM64 (phones, Apple Silicon, ARM servers) |
+| `x86_64 (x64).txt` | 64-bit PCs |
+| `x86 (x32).txt` | 32-bit PCs |
+
+## Build it with GitHub Actions (no computer needed)
+
+Three workflows live in `.github/workflows/`:
+
+| Workflow file | Builds |
+| --- | --- |
+| `build.dex.yml` | ARM64 (the main image) |
+| `build.dex.x64.yml` | x64 (experimental) |
+| `build.dex.x86.yml` | x86 (experimental) |
+
+1. Open the **Actions** tab, choose the workflow for your architecture, and tap **Run workflow**. On a phone, switch your browser to **Desktop site** so the button appears.
+2. Wait for the run to finish. The ARM64 build takes roughly 20 to 40 minutes.
+3. Open the finished run, scroll to **Artifacts**, and download the image. For ARM64 it's called `dex-gen1`, a zip that contains `dex-gen1.img.xz`.
+4. Unpack the zip, then unpack the `.xz` to get `dex-gen1.img` (about 8 GB). If your archive app reports the files as corrupt, extract them in Termux instead:
+
+```sh
+pkg install -y unzip xz-utils
+unzip dex-gen1.zip
+xz -dk dex-gen1.img.xz
+```
+
+Keep the `.xz` as your clean copy. Resetting Dex means unpacking a fresh `.img` from it.
+
+### Build the ARM64 image on your own Linux machine
+
+Run this on Ubuntu or Debian with `sudo`, about 12 GB free, and loop or `nbd` support:
+
+```sh
+sudo modprobe nbd max_part=16
+bash build-dex-img.sh
+```
+
+The output is `dex-gen1.img` and `dex-gen1.img.xz`. Set `SIZE=16G` before the command for a bigger disk. The script builds an `aarch64` image.
+
+## Run the ARM64 image
+
+### On Android with Termux and a VNC viewer
+
+```sh
+pkg install -y qemu-system-aarch64-headless
+cd /path/to/folder/with/the/image
+termux-wake-lock
+qemu-system-aarch64 -M virt -cpu cortex-a72 -smp 2 -m 1536 \
+ -accel tcg,thread=multi \
+ -bios $PREFIX/share/qemu/edk2-aarch64-code.fd \
+ -drive if=none,file=dex-gen1.img,format=raw,id=hd0 \
+ -device virtio-blk-pci,drive=hd0 \
+ -device virtio-gpu-pci \
+ -device qemu-xhci,id=xhci \
+ -device usb-kbd,bus=xhci.0 \
+ -device usb-tablet,bus=xhci.0 \
+ -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+ -vnc :0
+```
+
+Then connect a VNC viewer app (bVNC or RealVNC) to `127.0.0.1`, port `5900`. The first boot takes several minutes on a phone. Stop QEMU with **Ctrl+C** in Termux.
+
+Add `-serial mon:stdio` and `-display none` to see the boot text in Termux instead of VNC.
+
+### On a PC or Mac
+
+You need `qemu-system-aarch64` and an ARM64 UEFI firmware file (`QEMU_EFI.fd` or `edk2-aarch64-code.fd`):
+
+```sh
+qemu-system-aarch64 -M virt -cpu max -smp 2 -m 2G \
+ -bios QEMU_EFI.fd \
+ -drive if=none,file=dex-gen1.img,format=raw,id=hd0 \
+ -device virtio-blk-pci,drive=hd0 \
+ -device virtio-gpu-pci -device qemu-xhci -device usb-kbd -device usb-tablet \
+ -netdev user,id=n0 -device virtio-net-pci,netdev=n0
+```
+
+This works much faster on an ARM computer, such as an Apple Silicon Mac, with a hardware accelerator (`-accel hvf` on macOS or `-accel kvm` on ARM Linux, with `-cpu host`). A normal x86 PC has to emulate everything, which is slow.
+
+To make a qcow2 copy:
+
+```sh
+qemu-img convert -p -f raw -O qcow2 -c dex-gen1.img dex-gen1.qcow2
+```
+
+### Limbo (Android)
+
+The ARM build of Limbo can start the image only if it can load a UEFI firmware file, and not every Limbo build exposes that option. If it stops at the message "Guest has not initialized the display", use the Termux method above.
+
+## Using Dex
+
+- **Right-click the desktop** for the application menu.
+- **Panel buttons** at the bottom left open Files, Terminal, Web, Text and Dex Settings.
+- **Dex Settings** has simple switches for animations, panel transparency, the wallpaper picture, the panel, and a minimal session that starts nothing after login. **Lite mode** turns the heavy effects off in one tap, which helps on slow devices.
+- **Dex Recovery** is in the menu and handles disk checks and file recovery. It runs inside Dex, so it can't help if Dex won't boot. In that case, unpack a fresh copy of the image.
+- **Reset** by replacing `dex-gen1.img` with a fresh copy from the `.xz`. Copy out anything you need first.
+
+## Troubleshooting
+
+| Problem | What to try |
+| --- | --- |
+| Boot screen says SeaBIOS and hangs | The emulator started an x86 machine. Use an ARM64 machine type `virt` with UEFI. |
+| "Guest has not initialized the display" | No UEFI firmware was loaded, so nothing ran. Pass the firmware with `-bios`. |
+| Build fails with `mkfs.fat: unable to open /dev/nbdXp1` | Reload the module with partition support: `sudo modprobe -r nbd; sudo modprobe nbd max_part=16`. |
+| Build fails with "no such package" | A package isn't in the Alpine release set in the script (`--branch v3.25`). Remove it, or change the branch. |
+| Pointer moves but nothing reacts to clicks | The guest has no input devices. Use a build with udev enabled, and attach the keyboard and tablet to the USB controller as in the commands above. |
+| Cursor is too big | Add `export XCURSOR_SIZE=16` to `~/.config/openbox/environment`, then log out and in. |
+| Archive app says the download is corrupt | Test and extract it in Termux (see above). The file is usually fine. |
+
+## Repository layout
+
+```
+build-dex-img.sh            builds the ARM64 image (Alpine, theme, apps, Dex Settings)
+grey-hour.png               the Grey Hour wallpaper
+download/                   download notes for each architecture
+.github/workflows/
+  build.dex.yml             ARM64 build
+  build.dex.x64.yml         x64 build
+  build.dex.x86.yml         x86 build
+```
+
+## Credits and licenses
+
+- [Alpine Linux](https://alpinelinux.org) and every package in the image keep their own licenses.
+- The image is assembled with [alpine-make-vm-image](https://github.com/alpinelinux/alpine-make-vm-image).
