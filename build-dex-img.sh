@@ -44,11 +44,20 @@ echo "Wallpaper: $WALL"
 sudo apt-get update
 sudo apt-get install -y xz-utils qemu-utils e2fsprogs dosfstools parted kpartx git curl util-linux
 
-# 32-bit x86 image on a 64-bit runner: the chroot step runs 32-bit programs (busybox, apk, ...). Recent Ubuntu kernels can
-# ship with 32-bit execution switched off, and the symptom is a misleading "dex-setup.sh: No such file or directory".
-# Registering qemu-i386 makes those programs run regardless. (Not needed for x86_64 / aarch64 builds.)
-if [ "$ARCH" = x86 ] && [ "$(uname -m)" = x86_64 ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-i386 ]; then
-  echo "Registering 32-bit (i386) emulation for the x86 build..."
+# 32-bit x86 image on a 64-bit runner: the chroot step runs 32-bit programs. Some kernels ship with 32-bit execution
+# switched off; the symptom is a misleading "dex-setup.sh: No such file or directory". Only then, register qemu-i386.
+need32=0
+if [ "$ARCH" = x86 ] && [ "$(uname -m)" = x86_64 ]; then
+  cfg="/boot/config-$(uname -r)"
+  if grep -Eq 'ia32_emulation=(0|n|no|off|false)' /proc/cmdline; then need32=1
+  elif [ -r "$cfg" ]; then
+    if ! grep -q '^CONFIG_IA32_EMULATION=y' "$cfg"; then need32=1
+    elif grep -q '^CONFIG_IA32_EMULATION_DEFAULT_DISABLED=y' "$cfg" && ! grep -Eq 'ia32_emulation=(1|y|yes|on|true)' /proc/cmdline; then need32=1
+    fi
+  fi
+fi
+if [ "$need32" = 1 ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-i386 ]; then
+  echo "This kernel cannot run 32-bit programs natively; registering i386 emulation..."
   sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
   if command -v docker >/dev/null 2>&1; then
     sudo docker run --privileged --rm tonistiigi/binfmt --install 386 \
@@ -103,6 +112,29 @@ if grep -q -- '--mirror-uri' avm/alpine-make-vm-image; then
   MIRROR_ARGS=(--mirror-uri "$MIRROR_URI")
 else
   echo "WARN: this alpine-make-vm-image has no --mirror-uri option; using its built-in default mirror" >&2
+fi
+
+# --- Package signing keys ---
+# alpine-make-vm-image only embeds the signing keys for x86_64 and aarch64. Packages for 32-bit x86 are signed with a
+# different key, so apk silently rejects the x86 index and reports "alpine-base (no such package)".
+# Fix: take the keys from Alpine's own alpine-keys package (all architectures) and hand them to the builder.
+KEYS_ARGS=()
+if [ "$ARCH" = x86 ]; then
+  KEYS_DIR="$PWD/dex-keys"
+  rm -rf "$KEYS_DIR"; mkdir -p "$KEYS_DIR" "$KEYS_DIR.tmp"
+  KVER="$(curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/main/$ARCH/APKINDEX.tar.gz" 2>/dev/null | tar -xzO APKINDEX 2>/dev/null \
+    | awk -v RS= -F'\n' '{p="";v="";for(i=1;i<=NF;i++){if($i~/^P:/)p=substr($i,3);if($i~/^V:/)v=substr($i,3)} if(p=="alpine-keys"){print v;exit}}')" || KVER=""
+  if [ -n "$KVER" ] && curl -fsL --max-time 120 "$MIRROR_URI/$BRANCH/main/$ARCH/alpine-keys-$KVER.apk" -o "$KEYS_DIR.tmp/keys.apk"; then
+    tar -xzf "$KEYS_DIR.tmp/keys.apk" -C "$KEYS_DIR.tmp" 2>/dev/null || true
+    find "$KEYS_DIR.tmp" -name '*.rsa.pub' -exec cp -f {} "$KEYS_DIR/" \;
+  fi
+  rm -rf "$KEYS_DIR.tmp"
+  if ls "$KEYS_DIR"/*.rsa.pub >/dev/null 2>&1; then
+    echo "Signing keys for x86 ($(ls "$KEYS_DIR" | wc -l) files):"; ls "$KEYS_DIR"
+    KEYS_ARGS=(--keys-dir "$KEYS_DIR")
+  else
+    echo "WARN: could not fetch alpine-keys; the x86 build will probably fail with 'alpine-base (no such package)'" >&2
+  fi
 fi
 
 # Files the chroot script can see at /mnt (the builder bind-mounts this folder there)
@@ -531,13 +563,14 @@ if ! sudo ./avm/alpine-make-vm-image \
   --arch "$ARCH" \
   --branch "$BRANCH" \
   "${MIRROR_ARGS[@]}" \
+  "${KEYS_ARGS[@]}" \
   "${OPTS[@]}" \
   --script-chroot \
   "$OUT" -- "$STAGE/dex-setup.sh"; then
   echo >&2
   echo "BUILD FAILED. Look for the FIRST 'ERROR' or 'fetch' line above this message; anything about" >&2
   echo "dex-setup.sh later on is usually just a side effect of the image not being installed." >&2
-  [ "$ARCH" = x86 ] && echo "x86 only: 'dex-setup.sh: No such file' while the file exists = the runner could not execute 32-bit programs." >&2
+  [ "$ARCH" = x86 ] && echo "x86 only: 'alpine-base (no such package)' = package signing keys; 'dex-setup.sh: No such file' = runner cannot run 32-bit programs." >&2
   exit 1
 fi
 
