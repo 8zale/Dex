@@ -1,0 +1,4 @@
+1. ARM (ARM64): This is an ARM version, mostly runs on phones or PCs that can run ARM images.
+2. x86, x86_64: Both versions are only for PC, make sure you convert the image file disk into another one that can run on VMs like VirtualBox, VMware Workstation and more.
+Remember to extract the .xz file in the website mentioned in the download text files.
+If you encounter some issues, ask AI assistants for help.
