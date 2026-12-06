@@ -6,12 +6,12 @@
 #   ARCH=x86     bash build-dex-img.sh   -> dex-gen1-x86.img(.xz)     32-bit PCs, BIOS/CSM (untested)
 #
 # Run from the repo root on Ubuntu/Debian with sudo (~6 GB free disk).
-# Repo files used: assets/grey-hour.png (wallpaper) and dex-settings.sh (Dex Settings app).
+# Repo files used: grey-hour.png (wallpaper, next to this script or in assets/) and dex-settings.sh (Dex Settings app).
 # Optional env: SIZE=4G  BRANCH=v3.25  KERNEL=lts|virt (x86_64 only)
 set -euo pipefail
 
 ARCH="${ARCH:-$(uname -m)}"
-SIZE="${SIZE:-4G}"
+SIZE="${SIZE:-8G}"
 BRANCH="${BRANCH:-v3.25}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -29,9 +29,15 @@ case "$ARCH" in
 esac
 OUT="dex-gen1-$LABEL.img"
 
-for f in assets/grey-hour.png dex-settings.sh; do
-  [ -f "$HERE/$f" ] || { echo "Missing $f next to build-dex-img.sh" >&2; exit 1; }
-done
+# wallpaper: any name/case works. Prefers *grey*hour*.png, else the first .png next to this script or in assets/
+WALL="$(find "$HERE" -maxdepth 2 -type f \( -iname '*grey*hour*.png' -o -iname '*gray*hour*.png' \) 2>/dev/null | sort | head -n1)"
+[ -n "$WALL" ] || WALL="$(find "$HERE" -maxdepth 2 -type f -iname '*.png' -not -path '*/.git/*' 2>/dev/null | sort | head -n1)"
+if [ -z "$WALL" ]; then
+  echo "No .png wallpaper found. Files in $HERE:" >&2; ls -la "$HERE" >&2
+  exit 1
+fi
+echo "Wallpaper: $WALL"
+[ -f "$HERE/dex-settings.sh" ] || { echo "Missing dex-settings.sh next to build-dex-img.sh" >&2; exit 1; }
 
 # Both targets build natively (arm runner for ARM64, x86 runner for x86_64): no qemu-user/binfmt needed.
 sudo apt-get update
@@ -43,7 +49,7 @@ rm -f "$OUT" "$OUT.xz"
 # Files the chroot script can see at /mnt (the builder bind-mounts this folder there)
 STAGE="$(mktemp -d "$PWD/dex-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
-cp "$HERE/assets/grey-hour.png" "$STAGE/wallpaper.png"
+cp "$WALL" "$STAGE/wallpaper.png"
 cp "$HERE/dex-settings.sh" "$STAGE/dex-settings"
 
 # --- script that runs INSIDE the new image (branding, DexUI 1 theme, apps) ---
