@@ -44,6 +44,21 @@ echo "Wallpaper: $WALL"
 sudo apt-get update
 sudo apt-get install -y xz-utils qemu-utils e2fsprogs dosfstools parted kpartx git curl util-linux
 
+# 32-bit x86 image on a 64-bit runner: the chroot step runs 32-bit programs (busybox, apk, ...). Recent Ubuntu kernels can
+# ship with 32-bit execution switched off, and the symptom is a misleading "dex-setup.sh: No such file or directory".
+# Registering qemu-i386 makes those programs run regardless. (Not needed for x86_64 / aarch64 builds.)
+if [ "$ARCH" = x86 ] && [ "$(uname -m)" = x86_64 ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-i386 ]; then
+  echo "Registering 32-bit (i386) emulation for the x86 build..."
+  sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
+  if command -v docker >/dev/null 2>&1; then
+    sudo docker run --privileged --rm tonistiigi/binfmt --install 386 \
+      || echo "WARN: could not register i386 emulation; the x86 chroot step may fail" >&2
+  else
+    sudo apt-get install -y qemu-user-static binfmt-support \
+      || echo "WARN: could not install qemu-user-static; the x86 chroot step may fail" >&2
+  fi
+fi
+
 [ -d avm ] || git clone --depth 1 https://github.com/alpinelinux/alpine-make-vm-image.git avm
 rm -f "$OUT" "$OUT.xz"
 
@@ -53,15 +68,17 @@ rm -f "$OUT" "$OUT.xz"
 # Pick whichever mirror really serves this branch + arch.
 # 32-bit x86 is the odd one out: if the requested branch has no x86 repo yet (brand-new release), and you did not
 # set BRANCH yourself, fall back to the previous branches that do (the x86 build is otherwise identical).
-pick_mirror() {  # $1 = branch
-  local m f
+IDX_TMP="$(mktemp)"
+pick_mirror() {  # $1 = branch. Succeeds only if that mirror's index for this arch really lists alpine-base
+  local m
   for m in "${MIRROR:-}" https://cdn.alpinelinux.org https://dl-cdn.alpinelinux.org/alpine; do
     [ -n "$m" ] || continue
-    for f in APKINDEX.tar.gz packages.adb; do
-      if curl -fsIL --max-time 30 "$m/$1/main/$ARCH/$f" >/dev/null 2>&1; then
-        echo "$m"; return 0
-      fi
-    done
+    if curl -fsL --max-time 120 "$m/$1/main/$ARCH/APKINDEX.tar.gz" -o "$IDX_TMP" 2>/dev/null \
+       && tar -xzOf "$IDX_TMP" APKINDEX 2>/dev/null | grep -qx 'P:alpine-base'; then
+      echo "  index OK: $m/$1/main/$ARCH (signed by: $(tar -tzf "$IDX_TMP" 2>/dev/null | grep '^\.SIGN' | head -n1))" >&2
+      echo "$m"; return 0
+    fi
+    echo "  no usable index (missing or no alpine-base): $m/$1/main/$ARCH" >&2
   done
   return 1
 }
@@ -90,7 +107,7 @@ fi
 
 # Files the chroot script can see at /mnt (the builder bind-mounts this folder there)
 STAGE="$(mktemp -d "$PWD/dex-stage.XXXXXX")"
-trap 'rm -rf "$STAGE"' EXIT
+trap 'rm -rf "$STAGE" "$IDX_TMP"' EXIT
 chmod 755 "$STAGE"
 cp "$WALL" "$STAGE/wallpaper.png"
 cp "$HERE/dex-settings.sh" "$STAGE/dex-settings"
@@ -520,6 +537,7 @@ if ! sudo ./avm/alpine-make-vm-image \
   echo >&2
   echo "BUILD FAILED. Look for the FIRST 'ERROR' or 'fetch' line above this message; anything about" >&2
   echo "dex-setup.sh later on is usually just a side effect of the image not being installed." >&2
+  [ "$ARCH" = x86 ] && echo "x86 only: 'dex-setup.sh: No such file' while the file exists = the runner could not execute 32-bit programs." >&2
   exit 1
 fi
 
