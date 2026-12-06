@@ -1,0 +1,41 @@
+name: Build Dex Gen 1 (x86_64 - PCs)
+on:
+  workflow_dispatch:
+    inputs:
+      kernel:
+        description: "lts = real PCs and VMs, virt = smaller (VMs only)"
+        type: choice
+        options: [lts, virt]
+        default: lts
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable nbd kernel module (with partition support)
+        run: |
+          sudo modprobe -r nbd || true
+          sudo modprobe nbd max_part=16 nbds_max=16 || {
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe nbd max_part=16 nbds_max=16
+          }
+          echo "max_part=$(cat /sys/module/nbd/parameters/max_part)"
+          ls /dev/nbd0
+
+      - name: Build image
+        env:
+          KERNEL: ${{ inputs.kernel }}
+        run: ARCH=x86_64 bash build-dex-img.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dex-gen1-x86_64
+          path: dex-gen1-x86_64.img.xz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          
