@@ -247,5 +247,5 @@ sudo ./avm/alpine-make-vm-image \
 echo
 echo "Done: dex-gen1.img (Dex Gen 1, dex-1.build)"
 echo "Login screen: user dex, password dex (desktop starts after you sign in). Change it inside with: passwd"
-sudo chown "$USER" dex-gen1.img 2>/dev/null || true
+sudo chown "$(id -u):$(id -g)" dex-gen1.img 2>/dev/null || true
 xz -k -T0 -6 dex-gen1.img && echo "Small download: dex-gen1.img.xz (unpack it on the phone with ZArchiver)"
