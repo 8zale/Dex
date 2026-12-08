@@ -11,7 +11,7 @@ DexOS comes in two kinds of image, depending on the Linux kernel inside.
 | Edition | Kernel | Made for | Status |
 | --- | --- | --- | --- |
 | **VIRT** | Alpine `linux-virt` | Virtual machines and emulators (QEMU, Termux, UTM, VirtualBox, VMware) | **Available** for ARM64, x64 and x86 |
-| **LTS** | Alpine `linux-lts` | Real computers, flashed to a USB drive | **Available** for ARM64, x64 and x86 |
+| **LTS** | Alpine `linux-lts` | Real computers, flashed to a USB drive | **Available** for x64 and x86 |
 
 **Every image you can download today is a VIRT image.** The `virt` kernel only has drivers for emulated hardware, so it is **not meant to be flashed to a real PC or board**. It will likely lack Wi-Fi, graphics and input drivers there.
 
