@@ -2,27 +2,30 @@
 
 **Dex Gen 1** (`dex-1.build`) is a small desktop Linux built on [Alpine Linux](https://alpinelinux.org). It ships as a ready-to-boot disk image with **DexUI 1**, a dark grey theme, and the **Grey Hour** wallpaper. It is designed to be built and run entirely from a phone.
 
-> **Status: experimental.** The ARM64 `virt` image is the main build and the one this guide covers. The x64 and x86 builds are experimental. Expect rough edges, and expect it to be slow on phones, because they have to emulate the whole machine in software.
+> **Status: experimental.** The ARM64 VIRT image is the main build and the one this guide covers. The x64 and x86 builds are experimental. Expect rough edges, and expect VIRT images to be slow on phones, because they have to emulate the whole machine in software.
 
 ## Editions: VIRT and LTS
 
-DexOS comes in two kinds of image, depending on the Linux kernel inside.
+Dex comes in two kinds of image, depending on the Linux kernel inside.
 
-| Edition | Kernel | Made for | Status |
+| Edition | Kernel | Made for | Available for |
 | --- | --- | --- | --- |
-| **VIRT** | Alpine `linux-virt` | Virtual machines and emulators (QEMU, Termux, UTM, VirtualBox, VMware) | **Available** for ARM64, x64 and x86 |
-| **LTS** | Alpine `linux-lts` | Real computers, flashed to a USB drive | **Available** for x64 and x86 |
+| **VIRT** | Alpine `linux-virt` | Virtual machines and emulators (QEMU, Termux, UTM, VirtualBox, VMware) | ARM64, x64, x86 |
+| **LTS** | Alpine `linux-lts` | Real computers, flashed to a USB drive | x64, x86 |
 
-**Every image you can download today is a VIRT image.** The `virt` kernel only has drivers for emulated hardware, so it is **not meant to be flashed to a real PC or board**. It will likely lack Wi-Fi, graphics and input drivers there.
+**Which one do I pick?**
 
-The LTS edition is meant to add what real hardware needs: the `linux-lts` kernel, `linux-firmware`, a UEFI bootloader and Wi-Fi support. See [LTS edition](#lts-edition-planned) below.
+- **Running it in a VM or emulator:** use **VIRT**. This is the right choice on a phone.
+- **Running it on a real PC:** use **LTS** (x64 for modern PCs, x86 for old 32-bit ones). There is no ARM64 LTS image.
+
+The `virt` kernel only has drivers for emulated hardware, so a **VIRT image is not meant to be flashed to a real PC or board**. It will likely lack Wi-Fi, graphics and input drivers there.
 
 ## What's inside
 
 | Part | What you get |
 | --- | --- |
 | Base | Alpine Linux v3.25, UEFI boot, 8 GB raw disk |
-| Kernel | `linux-virt` (VIRT edition) |
+| Kernel | `linux-virt` (VIRT) or `linux-lts` (LTS) |
 | Login | LightDM graphical login with the Grey Hour background |
 | Desktop | Openbox window manager, tint2 panel, DexUI 1 theme |
 | Apps | Files (PCManFM), Web (NetSurf), Terminal, Text (Mousepad), Calculator, PDF viewer (Zathura), Media player (mpv), Archives, Screenshot, Task monitor (htop), Volume control |
@@ -36,14 +39,14 @@ There is **no Chromium**, to keep the image small and fast. NetSurf is the brows
 
 ## Downloads
 
-The `download` folder has one text file per architecture, plus a note to read first. All of them are VIRT images.
+The `download` folder has one text file per architecture, plus a note to read first. x64 and x86 are offered as VIRT (virtual machines) and LTS (real computers). ARM64 is VIRT only.
 
 | File | For |
 | --- | --- |
 | `Read before downloading` | Start here |
-| `ARM64.txt` | ARM64 VIRT (phones, Apple Silicon, ARM servers) |
-| `x86_64 (x64).txt` | 64-bit PC VIRT, for virtual machines |
-| `x86 (x32).txt` | 32-bit PC VIRT, for virtual machines |
+| `ARM64.txt` | ARM64 (phones, Apple Silicon, ARM servers), VIRT |
+| `x86_64 (x64).txt` | 64-bit PCs, VIRT and LTS |
+| `x86 (x32).txt` | 32-bit PCs, VIRT and LTS |
 
 ## Build it with GitHub Actions (no computer needed)
 
@@ -51,13 +54,13 @@ Three workflows live in `.github/workflows/`:
 
 | Workflow file | Builds |
 | --- | --- |
-| `build.dex.yml` | ARM64 VIRT (the main image) |
-| `build.dex.x64.yml` | x64 VIRT (experimental) |
-| `build.dex.x86.yml` | x86 VIRT (experimental) |
+| `build.dex.yml` | ARM64, VIRT only (the main image) |
+| `build.dex.x64.yml` | x64, VIRT and LTS (experimental) |
+| `build.dex.x86.yml` | x86, VIRT and LTS (experimental) |
 
 1. Open the **Actions** tab, choose the workflow for your architecture, and tap **Run workflow**. On a phone, switch your browser to **Desktop site** so the button appears.
 2. Wait for the run to finish. The ARM64 build takes roughly 20 to 40 minutes.
-3. Open the finished run, scroll to **Artifacts**, and download the image. For ARM64 it's called `dex-gen1`.
+3. Open the finished run, scroll to **Artifacts**, and download the image. For ARM64 it's called `dex-gen1`. For x64 and x86, download the edition you need: VIRT for virtual machines or LTS for real computers.
 4. **Unzip it first.** The download is a zip, and inside it is `dex-gen1.img.xz`.
 5. **Then unpack the `.xz`** to get `dex-gen1.img` (about 8 GB).
 
@@ -160,7 +163,7 @@ VirtualBox can also convert it itself: `VBoxManage convertfromraw dex-gen1.img d
 | --- | --- |
 | Apple Silicon Mac | The ARM64 image in VirtualBox (7.1 or newer), VMware Fusion, UTM or Parallels |
 | Windows on ARM | The ARM64 image in VirtualBox 7.2 (experimental) |
-| Normal x86 PC | VirtualBox and VMware Workstation can't run ARM64 VMs. Use the x64 VIRT image instead, or QEMU emulation (slow) |
+| Normal x86 PC | VirtualBox and VMware Workstation can't run ARM64 VMs. Use the x64 VIRT image instead, or QEMU emulation of the ARM64 image (slow) |
 
 Create the VM like this:
 
@@ -173,23 +176,24 @@ Create the VM like this:
 
 The ARM build of Limbo can start the image only if it can load a UEFI firmware file, and not every Limbo build exposes that option. If it stops at the message "Guest has not initialized the display", use the Termux method above.
 
-## LTS edition (planned)
+## LTS edition (real computers)
 
-The LTS edition is for **real computers**. It is not built yet, and this is what it is meant to change from the VIRT images:
+LTS images use Alpine's `linux-lts` kernel, which is built for physical hardware. They are available for **x64** and **x86**.
 
-- **Kernel:** `linux-lts` instead of `linux-virt`.
-- **Firmware:** `linux-firmware`, so Wi-Fi and graphics have the firmware files they need.
-- **Boot:** an x86_64 image with a UEFI bootloader.
-- **Wi-Fi:** `wpa_supplicant`, since NetworkManager isn't included.
+### Flash it to a USB drive
 
-When LTS images exist, flashing one to a USB drive will work like this:
+Use a computer for this, because phones can't write a bootable drive reliably.
 
-1. On a computer, unpack the `.xz` to the `.img`.
+1. Unpack the `.xz` to get the `.img` (see [Unpacking the download](#unpacking-the-download)).
 2. Write the `.img` to a USB drive of at least 8 GB with [balenaEtcher](https://etcher.balena.io), or with Rufus in **DD Image mode**. This erases the drive, so pick the right one.
-3. Turn **Secure Boot off** in the PC's settings. Alpine's bootloader isn't signed.
-4. Boot the PC from the USB drive in UEFI mode, using its boot menu (often F12, F10 or Esc).
+3. Boot the PC from the USB drive in **UEFI mode**, using its boot menu (often F12, F10 or Esc).
+4. If it won't boot, turn **Secure Boot off** in the PC's settings.
 
-Hardware varies a lot, and the first LTS images will be experimental.
+### Notes
+
+- Run it from the USB drive first to see how it behaves, before you rely on it.
+- Hardware varies a lot. Wi-Fi, graphics and other devices may need extra firmware, and a wired network connection is the safest way to start.
+- LTS images are experimental. The VIRT images are the better tested ones.
 
 ## Using Dex
 
@@ -210,7 +214,7 @@ Hardware varies a lot, and the first LTS images will be experimental.
 | Pointer moves but nothing reacts to clicks | The guest has no input devices. Use a build with udev enabled, and attach the keyboard and tablet to the USB controller as in the commands above. |
 | Cursor is too big | Add `export XCURSOR_SIZE=16` to `~/.config/openbox/environment`, then log out and in. |
 | Archive app says the download is corrupt | Extract it in Termux or 7-Zip (see above). The file is usually fine. |
-| VIRT image won't work on a real PC | That's expected. VIRT images are for virtual machines. Wait for the LTS edition. |
+| VIRT image won't work on a real PC | That's expected. VIRT images are for virtual machines. Use the LTS image (x64 or x86) for real computers. |
 
 ## Repository layout
 
@@ -219,12 +223,13 @@ build-dex-img.sh            builds the ARM64 VIRT image (Alpine, theme, apps, De
 grey-hour.png               the Grey Hour wallpaper
 download/                   download notes for each architecture
 .github/workflows/
-  build.dex.yml             ARM64 VIRT build
-  build.dex.x64.yml         x64 VIRT build
-  build.dex.x86.yml         x86 VIRT build
+  build.dex.yml             ARM64 build (VIRT)
+  build.dex.x64.yml         x64 builds (VIRT and LTS)
+  build.dex.x86.yml         x86 builds (VIRT and LTS)
 ```
 
 ## Credits and licenses
 
 - [Alpine Linux](https://alpinelinux.org) and every package in the image keep their own licenses.
 - The image is assembled with [alpine-make-vm-image](https://github.com/alpinelinux/alpine-make-vm-image).
+2
