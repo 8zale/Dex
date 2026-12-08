@@ -1,2 +1,2 @@
 
-extract: https:/emm178.github.io/online-tools/xz/extract/
+extract: https:/emn178.github.io/online-tools/xz/extract/
