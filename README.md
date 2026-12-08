@@ -39,14 +39,21 @@ There is **no Chromium**, to keep the image small and fast. NetSurf is the brows
 
 ## Downloads
 
-The `download` folder has one text file per architecture, plus a note to read first. x64 and x86 are offered as VIRT (virtual machines) and LTS (real computers). ARM64 is VIRT only.
+Download notes are split by edition, in two folders:
 
-| File | For |
-| --- | --- |
-| `Read before downloading` | Start here |
-| `ARM64.txt` | ARM64 (phones, Apple Silicon, ARM servers), VIRT |
-| `x86_64 (x64).txt` | 64-bit PCs, VIRT and LTS |
-| `x86 (x32).txt` | 32-bit PCs, VIRT and LTS |
+| Folder | Edition | For |
+| --- | --- | --- |
+| `download` | VIRT | Virtual machines and emulators (ARM64, x64, x86) |
+| `download LTS` | LTS | Real computers (x64, x86) |
+
+The image files are too large for a GitHub repository, so they are hosted on **MediaFire**. Each text file contains the MediaFire download link for that image and a link to the extractor tool (see [Unpacking the download](#unpacking-the-download)).
+
+- `download` (VIRT) has a `Read before downloading` note, so start there. It also has one text file per architecture: `ARM64.txt`, `x86_64 (x64).txt` and `x86 (x32).txt`.
+- `download LTS` (LTS) has its own copy of `Read before downloading`, plus `x86_64 (x64).txt` and `x86 (x32).txt`.
+
+The text files in the two folders have the same names, so check which folder you opened. The `download LTS` ones link to the LTS images, and the `download` ones link to the VIRT images.
+
+Not sure which to pick? Use **VIRT** to run Dex in a virtual machine or on a phone, and **LTS** to flash it to a USB drive for a real PC. See [Editions](#editions-virt-and-lts).
 
 ## Build it with GitHub Actions (no computer needed)
 
@@ -221,7 +228,8 @@ Use a computer for this, because phones can't write a bootable drive reliably.
 ```
 build-dex-img.sh            builds the ARM64 VIRT image (Alpine, theme, apps, Dex Settings)
 grey-hour.png               the Grey Hour wallpaper
-download/                   download notes for each architecture
+download/                   VIRT download notes (ARM64, x64, x86)
+download LTS/               LTS download notes (x64, x86)
 .github/workflows/
   build.dex.yml             ARM64 build (VIRT)
   build.dex.x64.yml         x64 builds (VIRT and LTS)
@@ -232,4 +240,3 @@ download/                   download notes for each architecture
 
 - [Alpine Linux](https://alpinelinux.org) and every package in the image keep their own licenses.
 - The image is assembled with [alpine-make-vm-image](https://github.com/alpinelinux/alpine-make-vm-image).
-2
